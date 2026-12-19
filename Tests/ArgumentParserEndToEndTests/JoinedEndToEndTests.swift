@@ -100,6 +100,9 @@ extension JoinedEndToEndTests {
 private struct Bar: ParsableArguments {
   @Option(name: .customShort("D", allowingJoined: true))
   var debug: [String] = []
+
+  @Option(name: .customLong("Dmode", withSingleDash: true))
+  var mode: String?
 }
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -125,6 +128,13 @@ extension JoinedEndToEndTests {
   @Test func arrayValueParsing_Fails() throws {
     #expect(throws: (any Error).self) { try Bar.parse(["-D"]) }
     #expect(throws: (any Error).self) { try Bar.parse(["-Ddebug1", "debug2"]) }
+  }
+
+  @Test func joinedValuesContainingEquals() throws {
+    let parsed = try Bar.parse(["-Dkey=value=more", "-Dempty=", "-Dmode=fast"])
+    #expect(parsed.debug == ["key=value=more", "empty="])
+    #expect(parsed.mode == "fast")
+    #expect(throws: (any Error).self) { try Foo.parse(["-fkey=value"]) }
   }
 }
 

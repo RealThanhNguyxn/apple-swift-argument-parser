@@ -230,6 +230,33 @@ extension ArgumentSet {
     namePositions[parsed.name].map { content[$0] }
   }
 
+  func resolve(
+    _ parsed: ParsedArgument
+  ) -> (ArgumentDefinition, ParsedArgument)? {
+    if let argument = first(matching: parsed) {
+      return (argument, parsed)
+    }
+
+    // An exact single-dash long name takes precedence over a joined value.
+    guard
+      case .nameWithValue(.longWithSingleDash(let name), let value) = parsed,
+      let initial = name.first,
+      let index = namePositions[.short(initial)]
+    else { return nil }
+
+    let argument = content[index]
+    guard argument.names.contains(.short(initial, allowingJoined: true))
+    else { return nil }
+    if case .nullary = argument.update {
+      return nil
+    }
+
+    return (
+      argument,
+      .nameWithValue(.short(initial), "\(name.dropFirst())=\(value)")
+    )
+  }
+
   func firstPositional(
     withKey key: InputKey
   ) -> ArgumentDefinition? {
@@ -351,7 +378,7 @@ struct LenientParser {
       } else if let (_, element) = inputArguments.peekNext(),
         !element.isTerminator,
         case .option(let nextParsed) = element.value,
-        argumentSet.first(matching: nextParsed) == nil,
+        argumentSet.resolve(nextParsed) == nil,
         nextParsed.value != nil,
         let (actualOrigin, value) = inputArguments.popNextElementAsValue(
           after: originElement)
@@ -486,7 +513,7 @@ struct LenientParser {
       let (_, element) = inputArguments.peekNext(),
       !element.isTerminator,
       case .option(let nextParsed) = element.value,
-      argumentSet.first(matching: nextParsed) != nil
+      argumentSet.resolve(nextParsed) != nil
     {
       // Fall back to flag behavior when the next element is a recognized option
       let origin = InputOrigin(elements: [originElement])
@@ -674,18 +701,18 @@ struct LenientParser {
         if capturesForPassthrough { break ArgumentLoop }
         // We'll parse positional values later.
         break
-      case .option(let parsed):
+      case .option(let option):
         // Look for an argument that matches this `--option` or `-o`-style
         // input. If we can't find one, just move on to the next input. We
         // defer catching leftover arguments until we've fully extracted all
         // the information for the selected command.
-        guard let argument = argumentSet.first(matching: parsed) else {
+        guard let (argument, parsed) = argumentSet.resolve(option) else {
           // If we're capturing all, an unrecognized option/flag is the start
           // of positional input. However, the first time we see an option
           // pack (like `-fi`) it looks like a long name with a single-dash
           // prefix, which may not match an argument even if its subcomponents
           // will match.
-          if capturesForPassthrough && parsed.subarguments.isEmpty {
+          if capturesForPassthrough && option.subarguments.isEmpty {
             break ArgumentLoop
           }
 
